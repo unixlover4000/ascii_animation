@@ -356,6 +356,65 @@ struct Life : Scene {
     }
 };
 
+struct Ripples : Scene {
+    std::vector<float> cur, prev, nxt;
+    int w = 0, h = 0;
+    float nextDrop = 0;
+
+    const char* name() const override { return "ripples"; }
+    void drop() {
+        int cx = (int)rnd(2, w - 3.0f), cy = (int)rnd(1, h - 2.0f);
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                int x = cx + dx, y = cy + dy;
+                if (x >= 0 && x < w && y >= 0 && y < h) cur[y * w + x] += 6.0f;
+            }
+    }
+    void reset(int nw, int nh) override {
+        w = nw; h = nh;
+        cur.assign(w * h, 0.0f);
+        prev = cur;
+        nxt = cur;
+        nextDrop = 0;
+        drop();
+    }
+    void update(float dt) override {
+        nextDrop -= dt;
+        if (nextDrop <= 0) {
+            drop();
+            nextDrop = rnd(0.8f, 2.0f);
+        }
+        // horizontal speed is higher because cells are half as wide as tall
+        const float cx2 = 0.36f, cy2 = 0.09f, damp = 0.962f;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                int i = y * w + x;
+                float l = x > 0 ? cur[i - 1] : cur[i];
+                float r = x < w - 1 ? cur[i + 1] : cur[i];
+                float u = y > 0 ? cur[i - w] : cur[i];
+                float d = y < h - 1 ? cur[i + w] : cur[i];
+                float v = 2 * cur[i] - prev[i] + cx2 * (l + r - 2 * cur[i]) + cy2 * (u + d - 2 * cur[i]);
+                nxt[i] = v * damp;
+            }
+        }
+        prev.swap(cur);
+        cur.swap(nxt);
+    }
+    void draw(Canvas& c) override {
+        const char ramp[] = " .:-=+*#%@";
+        const int up[] = {17, 24, 31, 38, 45, 51, 87, 123, 159, 231};
+        const int down[] = {17, 17, 18, 19, 20, 21, 27, 33, 39, 45};
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                float v = cur[y * w + x];
+                int i = std::min(9, (int)(std::fabs(v) * 3.0f));
+                if (i == 0) continue;
+                c.put(x, y, ramp[i], v > 0 ? up[i] : down[i]);
+            }
+        }
+    }
+};
+
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
@@ -422,6 +481,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_unique<Balls>());
     scenes.push_back(std::make_unique<Donut>());
     scenes.push_back(std::make_unique<Life>());
+    scenes.push_back(std::make_unique<Ripples>());
     const int count = (int)scenes.size();
 
     int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
