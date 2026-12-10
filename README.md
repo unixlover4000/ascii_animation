@@ -13,6 +13,7 @@ make run
 ## Requirements
 
 - a C++17 compiler (g++ or clang++)
+- make, optional, only if you want to use the Makefile
 - a terminal with 256 colour support
 - Linux or macOS
 
