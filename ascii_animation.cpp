@@ -295,6 +295,67 @@ struct Donut : Scene {
     }
 };
 
+struct Life : Scene {
+    std::vector<unsigned char> age, nextAge;
+    int w = 0, h = 0, gen = 0, still = 0, lastAlive = -1;
+    float acc = 0;
+
+    const char* name() const override { return "game of life"; }
+    void seed() {
+        for (auto& a : age) a = rnd(0, 1) < 0.28f ? 1 : 0;
+        gen = 0;
+        still = 0;
+        lastAlive = -1;
+    }
+    void reset(int nw, int nh) override {
+        w = nw; h = nh; acc = 0;
+        age.assign(w * h, 0);
+        nextAge.assign(w * h, 0);
+        seed();
+    }
+    void step() {
+        int alive = 0;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                int n = 0;
+                for (int dy = -1; dy <= 1; ++dy)
+                    for (int dx = -1; dx <= 1; ++dx)
+                        if ((dx || dy) && age[((y + dy + h) % h) * w + (x + dx + w) % w]) ++n;
+                int i = y * w + x;
+                bool on = age[i] > 0;
+                if (on && (n == 2 || n == 3)) nextAge[i] = (unsigned char)std::min(age[i] + 1, 255);
+                else if (!on && n == 3) nextAge[i] = 1;
+                else nextAge[i] = 0;
+                if (nextAge[i]) ++alive;
+            }
+        }
+        age.swap(nextAge);
+        still = alive == lastAlive ? still + 1 : 0;
+        lastAlive = alive;
+        ++gen;
+        if (alive == 0 || still > 25 || gen > 500) seed();
+    }
+    void update(float dt) override {
+        acc += dt;
+        while (acc > 0.08f) {
+            acc -= 0.08f;
+            step();
+        }
+    }
+    void draw(Canvas& c) override {
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                int a = age[y * w + x];
+                if (a == 0) continue;
+                if (a == 1) c.put(x, y, '@', 231);
+                else if (a < 4) c.put(x, y, '#', 51);
+                else if (a < 9) c.put(x, y, 'o', 46);
+                else c.put(x, y, '.', 28);
+            }
+        }
+    }
+};
+
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
@@ -360,6 +421,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_unique<Stars>());
     scenes.push_back(std::make_unique<Balls>());
     scenes.push_back(std::make_unique<Donut>());
+    scenes.push_back(std::make_unique<Life>());
     const int count = (int)scenes.size();
 
     int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
