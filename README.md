@@ -2,6 +2,14 @@
 
 A terminal ASCII animation in C++ with eight scenes: plasma, matrix rain, fire, warp starfield, bouncing balls, a spinning 3D donut, Conway's game of life and water ripples.
 
+## Quick start
+
+```
+git clone https://github.com/unixlover4000/ascii_animation.git
+cd ascii_animation
+make run
+```
+
 ## Requirements
 
 - a C++17 compiler (g++ or clang++)
