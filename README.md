@@ -1,6 +1,6 @@
 # ascii_animation
 
-A terminal ASCII animation in C++ with five scenes: plasma, matrix rain, fire, warp starfield and bouncing balls.
+A terminal ASCII animation in C++ with six scenes: plasma, matrix rain, fire, warp starfield, bouncing balls and a spinning 3D donut.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ g++ -std=c++17 -O2 ascii_animation.cpp -o ascii_animation
 ./ascii_animation
 ```
 
-To start on a specific scene (0 to 4):
+To start on a specific scene (0 to 5):
 
 ```
 ./ascii_animation 2
@@ -45,3 +45,4 @@ Scenes advance on their own every 12 seconds. The animation fits your terminal s
 2. fire
 3. warp
 4. bouncing balls
+5. donut

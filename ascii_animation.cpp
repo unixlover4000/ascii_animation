@@ -255,6 +255,46 @@ struct Balls : Scene {
     }
 };
 
+struct Donut : Scene {
+    int w = 0, h = 0;
+    float a = 0, b = 0;
+
+    const char* name() const override { return "donut"; }
+    void reset(int nw, int nh) override { w = nw; h = nh; a = 0; b = 0; }
+    void update(float dt) override {
+        a += dt * 1.1f;
+        b += dt * 0.7f;
+    }
+    void draw(Canvas& c) override {
+        const char ramp[] = ".,-~:;=!*#$@";
+        const int colors[] = {52, 88, 124, 160, 196, 202, 208, 214, 220, 226, 230, 231};
+        const float r1 = 1.0f, r2 = 2.0f, k2 = 5.0f;
+        float k1 = std::min(w * 0.7f, h * 1.5f);
+        std::vector<float> zbuf(w * h, 0.0f);
+        float cA = std::cos(a), sA = std::sin(a), cB = std::cos(b), sB = std::sin(b);
+
+        for (float theta = 0; theta < 6.2832f; theta += 0.07f) {
+            float ct = std::cos(theta), st = std::sin(theta);
+            for (float phi = 0; phi < 6.2832f; phi += 0.02f) {
+                float cp = std::cos(phi), sp = std::sin(phi);
+                float cx = r2 + r1 * ct, cy = r1 * st;
+                float x = cx * (cB * cp + sA * sB * sp) - cy * cA * sB;
+                float y = cx * (sB * cp - sA * cB * sp) + cy * cA * cB;
+                float z = k2 + cA * cx * sp + cy * sA;
+                float ooz = 1.0f / z;
+                int xp = (int)(w * 0.5f + k1 * ooz * x);
+                int yp = (int)(h * 0.5f - k1 * ooz * y * 0.5f);
+                float l = cp * ct * sB - cA * ct * sp - sA * st + cB * (cA * st - ct * sA * sp);
+                if (l > 0 && xp >= 0 && xp < w && yp >= 0 && yp < h && ooz > zbuf[yp * w + xp]) {
+                    zbuf[yp * w + xp] = ooz;
+                    int i = std::clamp((int)(l * 8), 0, 11);
+                    c.put(xp, yp, ramp[i], colors[i]);
+                }
+            }
+        }
+    }
+};
+
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
@@ -319,6 +359,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_unique<Fire>());
     scenes.push_back(std::make_unique<Stars>());
     scenes.push_back(std::make_unique<Balls>());
+    scenes.push_back(std::make_unique<Donut>());
     const int count = (int)scenes.size();
 
     int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
