@@ -556,7 +556,11 @@ int main(int argc, char** argv) {
             }
         }
 
+        std::string timer = next >= 0
+            ? "switching"
+            : std::to_string((int)std::ceil(SCENE_SECONDS - sceneTime)) + "s left";
         std::string hud = " " + std::string(scenes[next >= 0 ? next : cur]->name()) +
+                          "  |  " + timer +
                           "  |  space next   p prev   q quit  |  " +
                           std::to_string((int)fps) + " fps";
         a.text(0, rows - 1, hud, 244);
