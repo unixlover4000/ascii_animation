@@ -1,135 +1,407 @@
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <csignal>
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
-#include <iostream>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
-constexpr int W = 60;
-constexpr int H = 22;
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+
 constexpr int FPS = 30;
-constexpr size_t TRAIL = 8;
-constexpr float GRAVITY = 0.035f;
+constexpr float SCENE_SECONDS = 12.0f;
+constexpr float WIPE_SECONDS = 0.9f;
+
+std::mt19937 rng{std::random_device{}()};
+float rnd(float lo, float hi) {
+    return std::uniform_real_distribution<float>(lo, hi)(rng);
+}
+
+struct Cell {
+    char ch = ' ';
+    int fg = 7;
+};
+
+struct Canvas {
+    int w = 0, h = 0;
+    std::vector<Cell> cells;
+
+    void resize(int nw, int nh) {
+        w = nw;
+        h = nh;
+        cells.assign(w * h, Cell{});
+    }
+    void clear() { std::fill(cells.begin(), cells.end(), Cell{}); }
+    void put(int x, int y, char ch, int fg) {
+        if (x >= 0 && x < w && y >= 0 && y < h) cells[y * w + x] = {ch, fg};
+    }
+    void text(int x, int y, const std::string& s, int fg) {
+        for (size_t i = 0; i < s.size(); ++i) put(x + (int)i, y, s[i], fg);
+    }
+};
+
+// maps 0..1 around a rainbow into the 256 colour cube
+int palette(float p) {
+    auto chan = [&](float shift) {
+        float v = 0.5f + 0.5f * std::sin(p * 6.2832f + shift);
+        return std::min(5, (int)(v * 5.99f));
+    };
+    return 16 + 36 * chan(0.0f) + 6 * chan(2.094f) + chan(4.188f);
+}
+
+struct Scene {
+    virtual ~Scene() = default;
+    virtual const char* name() const = 0;
+    virtual void reset(int w, int h) = 0;
+    virtual void update(float dt) = 0;
+    virtual void draw(Canvas& c) = 0;
+};
+
+struct Plasma : Scene {
+    int w = 0, h = 0;
+    float t = 0;
+
+    const char* name() const override { return "plasma"; }
+    void reset(int nw, int nh) override { w = nw; h = nh; t = 0; }
+    void update(float dt) override { t += dt; }
+    void draw(Canvas& c) override {
+        const char ramp[] = " .:-=+*#%@";
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                float fx = x * 0.5f, fy = (float)y;
+                float v = std::sin(fx * 0.35f + t) + std::sin(fy * 0.3f + t * 1.3f) +
+                          std::sin((fx + fy) * 0.2f + t * 0.7f) +
+                          std::sin(std::sqrt(fx * fx + fy * fy) * 0.3f - t * 1.1f);
+                float n = (v + 4.0f) / 8.0f;
+                c.put(x, y, ramp[(int)(n * 9.99f)], palette(n + t * 0.08f));
+            }
+        }
+    }
+};
+
+struct Rain : Scene {
+    struct Drop { float y, speed; int len; };
+    std::vector<Drop> drops;
+    int w = 0, h = 0;
+    float t = 0;
+
+    const char* name() const override { return "matrix rain"; }
+    void respawn(Drop& d, bool first) {
+        d.y = first ? rnd((float)-h, (float)h) : rnd(-h * 0.5f, 0.0f);
+        d.speed = rnd(8.0f, 24.0f);
+        d.len = (int)rnd(5.0f, std::max(6.0f, h * 0.7f));
+    }
+    void reset(int nw, int nh) override {
+        w = nw; h = nh; t = 0;
+        drops.assign(w, Drop{});
+        for (auto& d : drops) respawn(d, true);
+    }
+    void update(float dt) override {
+        t += dt;
+        for (auto& d : drops) {
+            d.y += d.speed * dt;
+            if (d.y - d.len > h) respawn(d, false);
+        }
+    }
+    void draw(Canvas& c) override {
+        const char set[] = "0123456789abcdef:.<>=+*#";
+        const int greens[] = {46, 40, 34, 28, 22};
+        for (int x = 0; x < w; ++x) {
+            const Drop& d = drops[x];
+            int head = (int)d.y;
+            for (int i = 0; i < d.len; ++i) {
+                int y = head - i;
+                if (y < 0 || y >= h) continue;
+                unsigned hv = x * 73856093u ^ y * 19349663u ^ (unsigned)(t * 6) * 83492791u;
+                char ch = set[hv % (sizeof(set) - 1)];
+                int color = i == 0 ? 231 : greens[std::min(4, i * 5 / d.len)];
+                c.put(x, y, ch, color);
+            }
+        }
+    }
+};
+
+struct Fire : Scene {
+    std::vector<float> heat;
+    int w = 0, h = 0;
+
+    const char* name() const override { return "fire"; }
+    void reset(int nw, int nh) override {
+        w = nw; h = nh;
+        heat.assign(w * (h + 2), 0.0f);
+    }
+    void update(float) override {
+        for (int row = h; row < h + 2; ++row)
+            for (int x = 0; x < w; ++x)
+                heat[row * w + x] = rnd(0, 1) < 0.85f ? rnd(0.7f, 1.0f) : rnd(0.0f, 0.4f);
+        float decay = 1.6f / h;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                int xl = std::max(x - 1, 0), xr = std::min(x + 1, w - 1);
+                float v = (heat[(y + 1) * w + xl] + heat[(y + 1) * w + x] +
+                           heat[(y + 1) * w + xr] + heat[(y + 2) * w + x]) / 4.0f;
+                heat[y * w + x] = std::max(0.0f, v - rnd(0.0f, 2 * decay));
+            }
+        }
+    }
+    void draw(Canvas& c) override {
+        const char ramp[] = " .:^*xsS#$@@";
+        const int colors[] = {232, 52, 88, 124, 160, 196, 202, 208, 214, 220, 226, 231};
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                int i = std::min(11, (int)(heat[y * w + x] * 12));
+                if (i > 0) c.put(x, y, ramp[i], colors[i]);
+            }
+        }
+    }
+};
+
+struct Stars : Scene {
+    struct Star { float x, y, z; };
+    std::vector<Star> stars;
+    int w = 0, h = 0;
+    float t = 0;
+
+    const char* name() const override { return "warp"; }
+    void spawn(Star& s, bool first) {
+        s.x = rnd(-1, 1);
+        s.y = rnd(-1, 1);
+        s.z = first ? rnd(0.05f, 1.0f) : 1.0f;
+    }
+    void reset(int nw, int nh) override {
+        w = nw; h = nh; t = 0;
+        stars.assign(220, Star{});
+        for (auto& s : stars) spawn(s, true);
+    }
+    void update(float dt) override {
+        t += dt;
+        float speed = 0.35f + 0.3f * (0.5f + 0.5f * std::sin(t * 0.8f));
+        for (auto& s : stars) {
+            s.z -= speed * dt;
+            if (s.z <= 0.03f) spawn(s, false);
+        }
+    }
+    void draw(Canvas& c) override {
+        for (const auto& s : stars) {
+            for (int k = 3; k >= 0; --k) {
+                float z = s.z + k * 0.02f;
+                int sx = (int)(w * 0.5f + s.x / z * w * 0.25f);
+                int sy = (int)(h * 0.5f + s.y / z * h * 0.5f);
+                if (sy < 0 || sy >= h) continue;
+                if (k == 0) {
+                    char ch = s.z > 0.66f ? '.' : (s.z > 0.33f ? '+' : '*');
+                    c.put(sx, sy, ch, 244 + (int)((1.0f - s.z) * 11));
+                } else {
+                    c.put(sx, sy, '.', 238);
+                }
+            }
+        }
+    }
+};
+
+struct Balls : Scene {
+    struct Ball {
+        float x, y, vx, vy;
+        int color;
+        std::deque<std::pair<int, int>> trail;
+    };
+    std::vector<Ball> balls;
+    int w = 0, h = 0;
+
+    const char* name() const override { return "bouncing balls"; }
+    void reset(int nw, int nh) override {
+        w = nw; h = nh;
+        balls.clear();
+        const int colors[] = {196, 208, 226, 46, 51, 129, 201};
+        for (int i = 0; i < 7; ++i) {
+            float dir = (i % 2) ? 1.0f : -1.0f;
+            balls.push_back({rnd(2, w - 3.0f), rnd(1, h / 2.0f), dir * rnd(10, 25), 0.0f,
+                             colors[i], {}});
+        }
+    }
+    void update(float dt) override {
+        for (auto& b : balls) {
+            b.trail.emplace_back((int)b.x, (int)b.y);
+            if (b.trail.size() > 10) b.trail.pop_front();
+            b.vy += 40.0f * dt;
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            if (b.x < 0) { b.x = 0; b.vx = -b.vx; }
+            if (b.x > w - 1) { b.x = (float)w - 1; b.vx = -b.vx; }
+            if (b.y > h - 2) {
+                b.y = (float)h - 2;
+                b.vy = -b.vy * 0.95f;
+                if (std::fabs(b.vy) < 10.0f) b.vy = -rnd(18, 26);
+            }
+        }
+    }
+    void draw(Canvas& c) override {
+        for (int x = 0; x < w; ++x) c.put(x, h - 1, '=', 240);
+        const char trailChars[] = {'.', ':', 'o'};
+        for (const auto& b : balls) {
+            for (size_t i = 0; i < b.trail.size(); ++i)
+                c.put(b.trail[i].first, b.trail[i].second,
+                      trailChars[i * 3 / b.trail.size()], b.color);
+            c.put((int)b.x, (int)b.y, 'O', b.color);
+        }
+    }
+};
 
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
-struct Cell {
-    char ch = ' ';
-    int color = 0;
-};
+termios savedTerm;
+bool rawOn = false;
 
-struct Ball {
-    float x, y, vx, vy;
-    int color;
-    std::deque<std::pair<int, int>> trail;
-};
+void restoreTerminal() {
+    if (rawOn) tcsetattr(STDIN_FILENO, TCSANOW, &savedTerm);
+    std::fputs("\033[0m\033[?25h\033[?1049l", stdout);
+    std::fflush(stdout);
+}
 
-struct Star {
-    int x, y, phase;
-};
+void enableRaw() {
+    if (tcgetattr(STDIN_FILENO, &savedTerm) != 0) return;
+    termios t = savedTerm;
+    t.c_lflag &= ~(ICANON | ECHO);
+    t.c_cc[VMIN] = 0;
+    t.c_cc[VTIME] = 0;
+    tcsetattr(STDIN_FILENO, TCSANOW, &t);
+    rawOn = true;
+}
 
-int main() {
+void termSize(int& cols, int& rows) {
+    winsize ws{};
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) {
+        cols = ws.ws_col;
+        rows = ws.ws_row;
+    } else {
+        cols = 80;
+        rows = 24;
+    }
+    cols = std::max(cols, 20);
+    rows = std::max(rows, 6);
+}
+
+std::string render(const Canvas& c) {
+    std::string out = "\033[H";
+    int current = -1;
+    for (int y = 0; y < c.h; ++y) {
+        for (int x = 0; x < c.w; ++x) {
+            const Cell& cell = c.cells[y * c.w + x];
+            if (cell.ch != ' ' && cell.fg != current) {
+                out += "\033[38;5;" + std::to_string(cell.fg) + "m";
+                current = cell.fg;
+            }
+            out += cell.ch;
+        }
+        if (y + 1 < c.h) out += "\r\n";
+    }
+    out += "\033[0m";
+    return out;
+}
+
+int main(int argc, char** argv) {
     std::signal(SIGINT, onSignal);
-    std::mt19937 rng(std::random_device{}());
-    auto rnd = [&](float lo, float hi) {
-        return std::uniform_real_distribution<float>(lo, hi)(rng);
+    std::signal(SIGTERM, onSignal);
+    std::atexit(restoreTerminal);
+
+    std::vector<std::unique_ptr<Scene>> scenes;
+    scenes.push_back(std::make_unique<Plasma>());
+    scenes.push_back(std::make_unique<Rain>());
+    scenes.push_back(std::make_unique<Fire>());
+    scenes.push_back(std::make_unique<Stars>());
+    scenes.push_back(std::make_unique<Balls>());
+    const int count = (int)scenes.size();
+
+    int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
+    int next = -1;
+    float wipe = 0, sceneTime = 0, fps = FPS;
+    int cols = 0, rows = 0;
+    Canvas a, b;
+
+    enableRaw();
+    std::fputs("\033[?1049h\033[?25l", stdout);
+
+    auto startNext = [&](int dir) {
+        next = (cur + dir + count) % count;
+        scenes[next]->reset(cols, rows - 1);
+        wipe = 0;
     };
 
-    const int colors[] = {31, 33, 32, 36, 35};
-    std::vector<Ball> balls;
-    for (int i = 0; i < 5; ++i) {
-        float dir = (i % 2) ? 1.0f : -1.0f;
-        balls.push_back(Ball{rnd(4, W - 5), rnd(2, H / 2), dir * rnd(0.25f, 0.6f),
-                             0.0f, colors[i], {}});
-    }
-
-    std::vector<Star> stars;
-    for (int i = 0; i < 25; ++i)
-        stars.push_back({(int)rnd(1, W - 2), (int)rnd(1, H - 6), (int)rnd(0, 3)});
-
-    const auto frameTime = std::chrono::milliseconds(1000 / FPS);
-    long frame = 0;
-
-    std::cout << "\033[?1049h\033[?25l";
+    const auto frameTime = std::chrono::microseconds(1000000 / FPS);
+    auto last = std::chrono::steady_clock::now();
 
     while (running) {
         auto start = std::chrono::steady_clock::now();
+        float dt = std::chrono::duration<float>(start - last).count();
+        last = start;
+        dt = std::clamp(dt, 0.001f, 0.1f);
+        fps = fps * 0.9f + (1.0f / dt) * 0.1f;
 
-        for (auto& b : balls) {
-            b.trail.emplace_back((int)b.x, (int)b.y);
-            if (b.trail.size() > TRAIL) b.trail.pop_front();
+        int nc, nr;
+        termSize(nc, nr);
+        if (nc != cols || nr != rows) {
+            cols = nc;
+            rows = nr;
+            a.resize(cols, rows);
+            b.resize(cols, rows);
+            for (auto& s : scenes) s->reset(cols, rows - 1);
+            next = -1;
+        }
 
-            b.vy += GRAVITY;
-            b.x += b.vx;
-            b.y += b.vy;
+        char key;
+        while (read(STDIN_FILENO, &key, 1) == 1) {
+            if (key == 'q') running = 0;
+            else if ((key == ' ' || key == 'n') && next < 0) startNext(1);
+            else if (key == 'p' && next < 0) startNext(-1);
+        }
 
-            if (b.x < 1) { b.x = 1; b.vx = -b.vx; }
-            if (b.x > W - 2) { b.x = W - 2; b.vx = -b.vx; }
-            if (b.y < 1) { b.y = 1; b.vy = -b.vy; }
-            if (b.y > H - 2) {
-                b.y = H - 2;
-                b.vy = -b.vy * 0.97f;
-                if (std::fabs(b.vy) < 0.5f) b.vy = -rnd(0.8f, 1.1f);
+        scenes[cur]->update(dt);
+        if (next >= 0) {
+            scenes[next]->update(dt);
+            wipe += dt / WIPE_SECONDS;
+            if (wipe >= 1.0f) {
+                cur = next;
+                next = -1;
+                sceneTime = 0;
             }
+        } else {
+            sceneTime += dt;
+            if (sceneTime > SCENE_SECONDS) startNext(1);
         }
 
-        std::vector<Cell> grid(W * H);
-        auto put = [&](int x, int y, char ch, int color) {
-            if (x >= 0 && x < W && y >= 0 && y < H) grid[y * W + x] = {ch, color};
-        };
-
-        for (int x = 0; x < W; ++x) { put(x, 0, '-', 90); put(x, H - 1, '-', 90); }
-        for (int y = 0; y < H; ++y) { put(0, y, '|', 90); put(W - 1, y, '|', 90); }
-        put(0, 0, '+', 90); put(W - 1, 0, '+', 90);
-        put(0, H - 1, '+', 90); put(W - 1, H - 1, '+', 90);
-
-        for (const auto& s : stars) {
-            bool bright = ((frame / 10 + s.phase) % 3) == 0;
-            put(s.x, s.y, bright ? '*' : '.', bright ? 97 : 90);
-        }
-
-        // shadows first so balls draw over them
-        for (const auto& b : balls) {
-            float height = (H - 2) - b.y;
-            char ch = height < 4 ? '=' : (height < 10 ? '-' : '.');
-            put((int)b.x, H - 2, ch, 90);
-        }
-
-        const char trailChars[] = {'.', ':', 'o'};
-        for (const auto& b : balls) {
-            for (size_t i = 0; i < b.trail.size(); ++i) {
-                char ch = trailChars[(i * 3) / b.trail.size()];
-                put(b.trail[i].first, b.trail[i].second, ch, b.color);
-            }
-            put((int)b.x, (int)b.y, 'O', b.color + 60);
-        }
-
-        std::string out = "\033[H";
-        int current = -1;
-        for (int y = 0; y < H; ++y) {
-            for (int x = 0; x < W; ++x) {
-                const Cell& c = grid[y * W + x];
-                if (c.color != current) {
-                    out += "\033[" + std::to_string(c.color) + "m";
-                    current = c.color;
+        a.clear();
+        scenes[cur]->draw(a);
+        if (next >= 0) {
+            b.clear();
+            scenes[next]->draw(b);
+            float edge = wipe * (cols + 2 * (rows - 1) + 8) - 4;
+            for (int y = 0; y < rows - 1; ++y) {
+                for (int x = 0; x < cols; ++x) {
+                    float d = (float)(x + 2 * y);
+                    if (d < edge) a.cells[y * cols + x] = b.cells[y * cols + x];
+                    if (std::fabs(d - edge) < 2.0f) a.put(x, y, '#', 231);
                 }
-                out += c.ch;
             }
-            out += "\033[0m\n";
-            current = -1;
         }
-        out += " frame " + std::to_string(frame) + "   ctrl c to quit\033[K\n";
-        std::cout << out << std::flush;
 
-        ++frame;
+        std::string hud = " " + std::string(scenes[next >= 0 ? next : cur]->name()) +
+                          "  |  space next   p prev   q quit  |  " +
+                          std::to_string((int)fps) + " fps";
+        a.text(0, rows - 1, hud, 244);
+
+        std::fputs(render(a).c_str(), stdout);
+        std::fflush(stdout);
+
         std::this_thread::sleep_until(start + frameTime);
     }
-
-    std::cout << "\033[0m\033[?25h\033[?1049l";
     return 0;
 }
