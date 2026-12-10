@@ -46,6 +46,7 @@ To start on a specific scene (0 to 7):
 | --- | --- |
 | space or `n` | next scene |
 | `p` | previous scene |
+| `r` | restart the current scene |
 | `q` or Ctrl+C | quit |
 
 Scenes advance on their own every 12 seconds. The animation fits your terminal size, so a larger window gives a bigger scene.

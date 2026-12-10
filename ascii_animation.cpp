@@ -525,6 +525,10 @@ int main(int argc, char** argv) {
             if (key == 'q') running = 0;
             else if ((key == ' ' || key == 'n') && next < 0) startNext(1);
             else if (key == 'p' && next < 0) startNext(-1);
+            else if (key == 'r' && next < 0) {
+                scenes[cur]->reset(cols, rows - 1);
+                sceneTime = 0;
+            }
         }
 
         scenes[cur]->update(dt);
@@ -561,7 +565,7 @@ int main(int argc, char** argv) {
             : std::to_string((int)std::ceil(SCENE_SECONDS - sceneTime)) + "s left";
         std::string hud = " " + std::string(scenes[next >= 0 ? next : cur]->name()) +
                           "  |  " + timer +
-                          "  |  space next   p prev   q quit  |  " +
+                          "  |  space next   p prev   r restart   q quit  |  " +
                           std::to_string((int)fps) + " fps";
         a.text(0, rows - 1, hud, 244);
 
