@@ -1,97 +1,135 @@
-// Build:  g++ -std=c++17 -O2 ascii_animation.cpp -o ascii_animation
-// Run:    ./ascii_animation      (Ctrl+C to quit)
-
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <deque>
 #include <iostream>
+#include <random>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
-constexpr int WIDTH = 40;
-constexpr int HEIGHT = 14;
-constexpr int FPS = 20;
-constexpr size_t TRAIL_LENGTH = 4;
+constexpr int W = 60;
+constexpr int H = 22;
+constexpr int FPS = 30;
+constexpr size_t TRAIL = 8;
+constexpr float GRAVITY = 0.035f;
 
-volatile std::sig_atomic_t g_running = 1;
+volatile std::sig_atomic_t running = 1;
+void onSignal(int) { running = 0; }
 
-void handleSignal(int) { g_running = 0; }
+struct Cell {
+    char ch = ' ';
+    int color = 0;
+};
 
-std::string renderFrame(const std::deque<std::pair<int, int>>& trail,
-                        int ballX, int ballY, long frame) {
-    std::vector<std::string> grid(HEIGHT, std::string(WIDTH, ' '));
+struct Ball {
+    float x, y, vx, vy;
+    int color;
+    std::deque<std::pair<int, int>> trail;
+};
 
-    // Border
-    for (int x = 0; x < WIDTH; ++x) {
-        grid[0][x] = '-';
-        grid[HEIGHT - 1][x] = '-';
-    }
-    for (int y = 0; y < HEIGHT; ++y) {
-        grid[y][0] = '|';
-        grid[y][WIDTH - 1] = '|';
-    }
-    grid[0][0] = grid[0][WIDTH - 1] = '+';
-    grid[HEIGHT - 1][0] = grid[HEIGHT - 1][WIDTH - 1] = '+';
-
-    // Trail (oldest = faintest)
-    const char trailChars[] = {'.', ':', 'o'};
-    for (size_t i = 0; i < trail.size(); ++i) {
-        size_t idx = (i * 3) / TRAIL_LENGTH;  // map position in trail to a char
-        grid[trail[i].second][trail[i].first] = trailChars[idx];
-    }
-
-    // Ball
-    grid[ballY][ballX] = 'O';
-
-    // Join rows + a little status line with a spinner
-    std::string out;
-    for (const auto& row : grid) {
-        out += row;
-        out += '\n';
-    }
-    const char spinner[] = {'|', '/', '-', '\\'};
-    out += " " + std::string(1, spinner[frame % 4]) + " frame " +
-           std::to_string(frame) + "   (Ctrl+C to quit)\n";
-    return out;
-}
+struct Star {
+    int x, y, phase;
+};
 
 int main() {
-    std::signal(SIGINT, handleSignal);
+    std::signal(SIGINT, onSignal);
+    std::mt19937 rng(std::random_device{}());
+    auto rnd = [&](float lo, float hi) {
+        return std::uniform_real_distribution<float>(lo, hi)(rng);
+    };
 
-    int x = 5, y = 3;      // ball position
-    int dx = 1, dy = 1;    // ball velocity
-    long frame = 0;
-    std::deque<std::pair<int, int>> trail;
+    const int colors[] = {31, 33, 32, 36, 35};
+    std::vector<Ball> balls;
+    for (int i = 0; i < 5; ++i) {
+        float dir = (i % 2) ? 1.0f : -1.0f;
+        balls.push_back(Ball{rnd(4, W - 5), rnd(2, H / 2), dir * rnd(0.25f, 0.6f),
+                             0.0f, colors[i], {}});
+    }
+
+    std::vector<Star> stars;
+    for (int i = 0; i < 25; ++i)
+        stars.push_back({(int)rnd(1, W - 2), (int)rnd(1, H - 6), (int)rnd(0, 3)});
 
     const auto frameTime = std::chrono::milliseconds(1000 / FPS);
+    long frame = 0;
 
-    std::cout << "\033[2J"     // clear screen
-              << "\033[?25l";  // hide cursor
+    std::cout << "\033[?1049h\033[?25l";
 
-    while (g_running) {
+    while (running) {
         auto start = std::chrono::steady_clock::now();
 
-        // moves cursor to top-left and overwrite the previous frame
-        std::cout << "\033[H" << renderFrame(trail, x, y, frame) << std::flush;
+        for (auto& b : balls) {
+            b.trail.emplace_back((int)b.x, (int)b.y);
+            if (b.trail.size() > TRAIL) b.trail.pop_front();
 
-        // Update trail
-        trail.emplace_back(x, y);
-        if (trail.size() > TRAIL_LENGTH) trail.pop_front();
+            b.vy += GRAVITY;
+            b.x += b.vx;
+            b.y += b.vy;
 
-        // updates ball bouncing off the inside of the border
-        x += dx;
-        y += dy;
-        if (x <= 1 || x >= WIDTH - 2) dx = -dx;
-        if (y <= 1 || y >= HEIGHT - 2) dy = -dy;
+            if (b.x < 1) { b.x = 1; b.vx = -b.vx; }
+            if (b.x > W - 2) { b.x = W - 2; b.vx = -b.vx; }
+            if (b.y < 1) { b.y = 1; b.vy = -b.vy; }
+            if (b.y > H - 2) {
+                b.y = H - 2;
+                b.vy = -b.vy * 0.97f;
+                if (std::fabs(b.vy) < 0.5f) b.vy = -rnd(0.8f, 1.1f);
+            }
+        }
+
+        std::vector<Cell> grid(W * H);
+        auto put = [&](int x, int y, char ch, int color) {
+            if (x >= 0 && x < W && y >= 0 && y < H) grid[y * W + x] = {ch, color};
+        };
+
+        for (int x = 0; x < W; ++x) { put(x, 0, '-', 90); put(x, H - 1, '-', 90); }
+        for (int y = 0; y < H; ++y) { put(0, y, '|', 90); put(W - 1, y, '|', 90); }
+        put(0, 0, '+', 90); put(W - 1, 0, '+', 90);
+        put(0, H - 1, '+', 90); put(W - 1, H - 1, '+', 90);
+
+        for (const auto& s : stars) {
+            bool bright = ((frame / 10 + s.phase) % 3) == 0;
+            put(s.x, s.y, bright ? '*' : '.', bright ? 97 : 90);
+        }
+
+        // shadows first so balls draw over them
+        for (const auto& b : balls) {
+            float height = (H - 2) - b.y;
+            char ch = height < 4 ? '=' : (height < 10 ? '-' : '.');
+            put((int)b.x, H - 2, ch, 90);
+        }
+
+        const char trailChars[] = {'.', ':', 'o'};
+        for (const auto& b : balls) {
+            for (size_t i = 0; i < b.trail.size(); ++i) {
+                char ch = trailChars[(i * 3) / b.trail.size()];
+                put(b.trail[i].first, b.trail[i].second, ch, b.color);
+            }
+            put((int)b.x, (int)b.y, 'O', b.color + 60);
+        }
+
+        std::string out = "\033[H";
+        int current = -1;
+        for (int y = 0; y < H; ++y) {
+            for (int x = 0; x < W; ++x) {
+                const Cell& c = grid[y * W + x];
+                if (c.color != current) {
+                    out += "\033[" + std::to_string(c.color) + "m";
+                    current = c.color;
+                }
+                out += c.ch;
+            }
+            out += "\033[0m\n";
+            current = -1;
+        }
+        out += " frame " + std::to_string(frame) + "   ctrl c to quit\033[K\n";
+        std::cout << out << std::flush;
+
         ++frame;
-
-        // Sleep
         std::this_thread::sleep_until(start + frameTime);
     }
 
-    std::cout << "\033[?25h"  // show cursor again
-              << "\nBye!\n";
+    std::cout << "\033[0m\033[?25h\033[?1049l";
     return 0;
 }
