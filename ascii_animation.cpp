@@ -500,7 +500,7 @@ int main(int argc, char** argv) {
     };
 
     const auto frameTime = std::chrono::microseconds(1000000 / FPS);
-    auto last = std::chrono::steady_clock::now();
+    auto last = std::chrono::steady_clock::now() - frameTime;
 
     while (running) {
         auto start = std::chrono::steady_clock::now();
