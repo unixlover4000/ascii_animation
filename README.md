@@ -28,6 +28,12 @@ make
 ./ascii_animation
 ```
 
+or build and run in one step:
+
+```
+make run
+```
+
 To start on a specific scene (0 to 7):
 
 ```
