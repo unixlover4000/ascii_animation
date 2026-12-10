@@ -2,9 +2,18 @@
 
 A terminal ASCII animation in C++ with eight scenes: plasma, matrix rain, fire, warp starfield, bouncing balls, a spinning 3D donut, Conway's game of life and water ripples.
 
+## Quick start
+
+```
+git clone https://github.com/unixlover4000/ascii_animation.git
+cd ascii_animation
+make run
+```
+
 ## Requirements
 
 - a C++17 compiler (g++ or clang++)
+- make, optional, only if you want to use the Makefile
 - a terminal with 256 colour support
 - Linux or macOS
 
@@ -67,3 +76,4 @@ Scenes advance on their own every 12 seconds. The animation fits your terminal s
 - colours look wrong or missing: use a 256 colour terminal, for example `TERM=xterm-256color ./ascii_animation`
 - the screen looks garbled after quitting: run `reset` in your terminal
 - the output wraps or looks cut off: enlarge the window, the minimum size is 20 columns by 6 rows
+- a scene looks stuck or empty: press `r` to restart it
