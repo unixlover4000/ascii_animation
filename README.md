@@ -60,3 +60,8 @@ Scenes advance on their own every 12 seconds. The animation fits your terminal s
 5. donut
 6. game of life
 7. ripples
+
+## Troubleshooting
+
+- colours look wrong or missing: use a 256 colour terminal, for example `TERM=xterm-256color ./ascii_animation`
+- the screen looks garbled after quitting: run `reset` in your terminal
