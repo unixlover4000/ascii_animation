@@ -16,6 +16,12 @@ cd ascii_animation
 g++ -std=c++17 -O2 ascii_animation.cpp -o ascii_animation
 ```
 
+or with make:
+
+```
+make
+```
+
 ## Run
 
 ```
