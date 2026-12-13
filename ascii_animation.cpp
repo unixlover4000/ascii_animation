@@ -577,6 +577,42 @@ struct Helix : Scene {
     }
 };
 
+struct Mandelbrot : Scene {
+    int w = 0, h = 0;
+    float t = 0;
+
+    const char* name() const override { return "mandelbrot"; }
+    void reset(int nw, int nh) override { w = nw; h = nh; t = 0; }
+    void update(float dt) override { t += dt; }
+
+    void draw(Canvas& c) override {
+        const char ramp[] = " .:-=+*#%@";
+        // slow zoom in and back out of the seahorse valley
+        float z = 0.5f - 0.5f * std::cos(t * 0.35f);
+        float scale = 3.2f * std::exp(-z * 7.0f);
+        const float cx = -0.743644f, cy = 0.131826f;
+        int maxIter = (int)std::min(160.0f, 40.0f + z * 130.0f);
+        float dx = scale / w, dy = dx * 2.0f;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                float re = cx + (x - w * 0.5f) * dx;
+                float im = cy + (y - h * 0.5f) * dy;
+                float zr = 0, zi = 0;
+                int i = 0;
+                while (i < maxIter && zr * zr + zi * zi <= 4.0f) {
+                    float nr = zr * zr - zi * zi + re;
+                    zi = 2 * zr * zi + im;
+                    zr = nr;
+                    ++i;
+                }
+                if (i == maxIter) continue;
+                float p = (float)i / 28.0f;
+                c.put(x, y, ramp[1 + (i % 9)], palette(p * 0.25f + t * 0.05f));
+            }
+        }
+    }
+};
+
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
@@ -687,6 +723,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_unique<Cube>());
     scenes.push_back(std::make_unique<Equalizer>());
     scenes.push_back(std::make_unique<Helix>());
+    scenes.push_back(std::make_unique<Mandelbrot>());
     const int count = (int)scenes.size();
 
     int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
