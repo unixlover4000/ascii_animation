@@ -536,6 +536,47 @@ struct Equalizer : Scene {
     }
 };
 
+struct Helix : Scene {
+    int w = 0, h = 0;
+    float t = 0;
+
+    const char* name() const override { return "dna helix"; }
+    void reset(int nw, int nh) override { w = nw; h = nh; t = 0; }
+    void update(float dt) override { t += dt; }
+
+    void draw(Canvas& c) override {
+        const float freq = 0.13f;
+        const float radius = h * 0.33f;
+        const float cy = h * 0.5f;
+        auto angle = [&](float x) { return x * freq - t * 2.2f; };
+
+        // rungs, every few columns, drawn between the two strands
+        for (int x = 1; x < w - 1; x += 3) {
+            float s = std::sin(angle((float)x));
+            int ya = (int)std::lround(cy + radius * s);
+            int yb = (int)std::lround(cy - radius * s);
+            if (ya > yb) std::swap(ya, yb);
+            for (int y = ya + 1; y < yb; ++y) c.put(x, y, ':', 240);
+        }
+
+        // two passes so the nearer half of each strand draws over the far half
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int strand = 0; strand < 2; ++strand) {
+                float phase = strand ? 3.1416f : 0.0f;
+                for (float x = 0; x < w; x += 0.25f) {
+                    float a = angle(x) + phase;
+                    float depth = std::cos(a);
+                    bool front = depth >= 0;
+                    if (front != (pass == 1)) continue;
+                    int y = (int)std::lround(cy + radius * std::sin(a));
+                    int color = strand ? (front ? 207 : 90) : (front ? 51 : 24);
+                    c.put((int)x, y, front ? 'O' : 'o', color);
+                }
+            }
+        }
+    }
+};
+
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
@@ -645,6 +686,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_unique<Ripples>());
     scenes.push_back(std::make_unique<Cube>());
     scenes.push_back(std::make_unique<Equalizer>());
+    scenes.push_back(std::make_unique<Helix>());
     const int count = (int)scenes.size();
 
     int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
