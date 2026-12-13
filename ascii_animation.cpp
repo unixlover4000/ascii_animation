@@ -18,7 +18,7 @@
 
 constexpr int FPS = 30;
 constexpr float SCENE_SECONDS = 12.0f;
-constexpr float WIPE_SECONDS = 0.9f;
+constexpr float WIPE_SECONDS = 1.4f;
 
 std::mt19937 rng{std::random_device{}()};
 float rnd(float lo, float hi) {
@@ -450,6 +450,46 @@ void termSize(int& cols, int& rows) {
     rows = std::max(rows, 6);
 }
 
+float smoothstep(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+float cellNoise(int x, int y) {
+    unsigned h = (unsigned)x * 374761393u + (unsigned)y * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return ((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
+}
+
+// soft iris from the centre: eased progress, noisy edge, glowing ring
+void transition(Canvas& a, const Canvas& b, float t, int rows) {
+    const float e = smoothstep(t);
+    const float band = 0.22f;
+    const float cx = a.w * 0.5f, cy = rows * 0.5f;
+    const float maxR = std::sqrt(cx * cx + (cy * 2) * (cy * 2));
+    const char ring[] = ".:-=+*#";
+    for (int y = 0; y < rows; ++y) {
+        for (int x = 0; x < a.w; ++x) {
+            float dx = x + 0.5f - cx, dy = (y + 0.5f - cy) * 2.0f;
+            float d = std::sqrt(dx * dx + dy * dy) / maxR;
+            float n = cellNoise(x, y);
+            float local = (e * (1.0f + band) - d) / band + (n - 0.5f) * 0.25f;
+            if (local >= 1.0f) {
+                a.cells[y * a.w + x] = b.cells[y * a.w + x];
+            } else if (local > 0.0f) {
+                bool useNew = n < local;
+                Cell c = useNew ? b.cells[y * a.w + x] : a.cells[y * a.w + x];
+                if (c.ch == ' ') {
+                    float glow = std::sin(local * 3.1416f);
+                    if (glow * 1.1f > n)
+                        c = {ring[std::min(6, (int)(glow * 6.99f))], 231 - (int)((1.0f - glow) * 6)};
+                }
+                a.cells[y * a.w + x] = c;
+            }
+        }
+    }
+}
+
 std::string render(const Canvas& c) {
     std::string out = "\033[H";
     int current = -1;
@@ -550,14 +590,7 @@ int main(int argc, char** argv) {
         if (next >= 0) {
             b.clear();
             scenes[next]->draw(b);
-            float edge = wipe * (cols + 2 * (rows - 1) + 8) - 4;
-            for (int y = 0; y < rows - 1; ++y) {
-                for (int x = 0; x < cols; ++x) {
-                    float d = (float)(x + 2 * y);
-                    if (d < edge) a.cells[y * cols + x] = b.cells[y * cols + x];
-                    if (std::fabs(d - edge) < 2.0f) a.put(x, y, '#', 231);
-                }
-            }
+            transition(a, b, wipe, rows - 1);
         }
 
         std::string timer = next >= 0
