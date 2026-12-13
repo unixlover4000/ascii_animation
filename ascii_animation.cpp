@@ -477,6 +477,65 @@ struct Cube : Scene {
     }
 };
 
+struct Equalizer : Scene {
+    std::vector<float> level, peak, hold;
+    int w = 0, h = 0;
+    float t = 0, beat = 0, nextBeat = 0;
+
+    const char* name() const override { return "equalizer"; }
+    void reset(int nw, int nh) override {
+        w = nw; h = nh; t = 0; beat = 0; nextBeat = 0;
+        int bars = std::max(1, w / 3);
+        level.assign(bars, 0.0f);
+        peak.assign(bars, 0.0f);
+        hold.assign(bars, 0.0f);
+    }
+    void update(float dt) override {
+        t += dt;
+        nextBeat -= dt;
+        if (nextBeat <= 0) {
+            beat = 1.0f;
+            nextBeat = 0.5f;
+        }
+        beat = std::max(0.0f, beat - dt * 2.2f);
+        int bars = (int)level.size();
+        for (int i = 0; i < bars; ++i) {
+            float f = (float)i / bars;
+            float low = beat * (1.0f - f) * (1.0f - f);
+            float wob = 0.5f + 0.5f * std::sin(t * (2.0f + f * 9.0f) + i * 1.7f);
+            float wob2 = 0.5f + 0.5f * std::sin(t * (1.1f + f * 5.0f) - i * 0.9f);
+            float spike = rnd(0.0f, 1.0f) < 0.04f ? rnd(0.2f, 0.5f) : 0.0f;
+            float tgt = 0.04f + 0.5f * low + 0.45f * wob * wob2 * (0.5f + 0.5f * (1.0f - f)) + spike;
+            tgt = std::clamp(tgt, 0.0f, 1.0f);
+            float rate = tgt > level[i] ? 18.0f : 5.0f;
+            level[i] += (tgt - level[i]) * std::min(1.0f, rate * dt);
+            if (level[i] >= peak[i]) { peak[i] = level[i]; hold[i] = 0.35f; }
+            else if (hold[i] > 0) hold[i] -= dt;
+            else peak[i] = std::max(level[i], peak[i] - dt * 0.6f);
+        }
+    }
+    void draw(Canvas& c) override {
+        int bars = (int)level.size();
+        int bw = std::max(1, (w / bars) - 1);
+        int plot = h - 1;
+        for (int i = 0; i < bars; ++i) {
+            int x0 = i * (bw + 1) + (w - bars * (bw + 1)) / 2;
+            int top = (int)(level[i] * plot);
+            for (int k = 0; k < top; ++k) {
+                int y = plot - 1 - k;
+                float frac = (float)k / std::max(1, plot);
+                int color = frac < 0.5f ? 46 : (frac < 0.75f ? 226 : (frac < 0.88f ? 208 : 196));
+                for (int dx = 0; dx < bw; ++dx) c.put(x0 + dx, y, '#', color);
+            }
+            int py = plot - 1 - (int)(peak[i] * plot);
+            for (int dx = 0; dx < bw; ++dx) c.put(x0 + dx, py, '=', 231);
+            // dim reflection under the floor line
+            int refl = std::min(top / 3, 1);
+            for (int dx = 0; dx < bw; ++dx) c.put(x0 + dx, plot, refl ? ':' : '.', 240);
+        }
+    }
+};
+
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
@@ -585,6 +644,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_unique<Life>());
     scenes.push_back(std::make_unique<Ripples>());
     scenes.push_back(std::make_unique<Cube>());
+    scenes.push_back(std::make_unique<Equalizer>());
     const int count = (int)scenes.size();
 
     int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
