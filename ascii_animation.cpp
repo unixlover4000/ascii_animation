@@ -415,6 +415,68 @@ struct Ripples : Scene {
     }
 };
 
+struct Cube : Scene {
+    int w = 0, h = 0;
+    float t = 0;
+
+    const char* name() const override { return "cube"; }
+    void reset(int nw, int nh) override { w = nw; h = nh; t = 0; }
+    void update(float dt) override { t += dt; }
+
+    static void line(Canvas& c, int x0, int y0, int x1, int y1, int color) {
+        int dx = std::abs(x1 - x0), dy = std::abs(y1 - y0);
+        int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+        int err = dx - dy;
+        char ch = '#';
+        if (dy * 3 < dx) ch = '-';
+        else if (dx * 3 < dy) ch = '|';
+        else ch = (sx == sy) ? '\\' : '/';
+        for (int guard = 0; guard < 400; ++guard) {
+            c.put(x0, y0, ch, color);
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = 2 * err;
+            if (e2 > -dy) { err -= dy; x0 += sx; }
+            if (e2 < dx) { err += dx; y0 += sy; }
+        }
+    }
+
+    void cube(Canvas& c, float size, float a, float b, float g, const int* ramp) {
+        const float v[8][3] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+                               {-1, -1, 1},  {1, -1, 1},  {1, 1, 1},  {-1, 1, 1}};
+        const int e[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+                              {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+        float ca = std::cos(a), sa = std::sin(a), cb = std::cos(b), sb = std::sin(b);
+        float cg = std::cos(g), sg = std::sin(g);
+        int px[8], py[8];
+        float pz[8];
+        float s = std::min(h * 0.24f, w * 0.12f) * size;
+        for (int i = 0; i < 8; ++i) {
+            float x = v[i][0], y = v[i][1], z = v[i][2];
+            float y1 = y * ca - z * sa, z1 = y * sa + z * ca;
+            float x2 = x * cb + z1 * sb, z2 = -x * sb + z1 * cb;
+            float x3 = x2 * cg - y1 * sg, y3 = x2 * sg + y1 * cg;
+            float f = 5.0f / (5.0f + z2);
+            px[i] = (int)std::lround(w * 0.5f + s * 2.0f * f * x3);
+            py[i] = (int)std::lround(h * 0.5f + s * f * y3);
+            pz[i] = z2;
+        }
+        for (int i = 0; i < 12; ++i) {
+            float depth = (pz[e[i][0]] + pz[e[i][1]]) * 0.5f;
+            int shade = std::clamp((int)((1.0f - depth) * 2.5f), 0, 5);
+            line(c, px[e[i][0]], py[e[i][0]], px[e[i][1]], py[e[i][1]], ramp[shade]);
+        }
+        for (int i = 0; i < 8; ++i) c.put(px[i], py[i], 'O', 231);
+    }
+
+    void draw(Canvas& c) override {
+        // inner cube first so the outer one draws over it
+        const int inner[] = {52, 88, 124, 160, 202, 214};
+        const int outer[] = {24, 31, 38, 45, 51, 87};
+        cube(c, 0.45f, -t * 1.3f, -t * 0.9f, t * 0.5f, inner);
+        cube(c, 1.0f, t * 0.9f, t * 0.6f, t * 0.35f, outer);
+    }
+};
+
 volatile std::sig_atomic_t running = 1;
 void onSignal(int) { running = 0; }
 
@@ -522,6 +584,7 @@ int main(int argc, char** argv) {
     scenes.push_back(std::make_unique<Donut>());
     scenes.push_back(std::make_unique<Life>());
     scenes.push_back(std::make_unique<Ripples>());
+    scenes.push_back(std::make_unique<Cube>());
     const int count = (int)scenes.size();
 
     int cur = argc > 1 ? std::clamp(std::atoi(argv[1]), 0, count - 1) : 0;
