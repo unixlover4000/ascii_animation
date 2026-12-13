@@ -1,6 +1,6 @@
 # ascii_animation
 
-A terminal ASCII animation in C++ with eight scenes: plasma, matrix rain, fire, warp starfield, bouncing balls, a spinning 3D donut, Conway's game of life and water ripples.
+A terminal ASCII animation in C++ with nine scenes: plasma, matrix rain, fire, warp starfield, bouncing balls, a spinning 3D donut, Conway's game of life, water ripples and a rotating 3D cube.
 
 ## Quick start
 
@@ -43,7 +43,7 @@ or build and run in one step:
 make run
 ```
 
-To start on a specific scene (0 to 7):
+To start on a specific scene (0 to 8):
 
 ```
 ./ascii_animation 2
@@ -70,6 +70,7 @@ Scenes advance on their own every 12 seconds. The animation fits your terminal s
 5. donut
 6. game of life
 7. ripples
+8. cube
 
 ## Troubleshooting
 
