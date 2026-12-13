@@ -1,6 +1,6 @@
 # ascii_animation
 
-A terminal ASCII animation in C++ with eleven scenes: plasma, matrix rain, fire, warp starfield, bouncing balls, a spinning 3D donut, Conway's game of life, water ripples, a rotating 3D cube, an audio style equalizer and a spinning DNA helix.
+A terminal ASCII animation in C++ with twelve scenes: plasma, matrix rain, fire, warp starfield, bouncing balls, a spinning 3D donut, Conway's game of life, water ripples, a rotating 3D cube, an audio style equalizer, a spinning DNA helix and a zooming Mandelbrot set.
 
 ## Quick start
 
@@ -43,7 +43,7 @@ or build and run in one step:
 make run
 ```
 
-To start on a specific scene (0 to 10):
+To start on a specific scene (0 to 11):
 
 ```
 ./ascii_animation 2
@@ -73,6 +73,7 @@ Scenes advance on their own every 12 seconds. The animation fits your terminal s
 8. cube
 9. equalizer
 10. dna helix
+11. mandelbrot
 
 ## Troubleshooting
 
